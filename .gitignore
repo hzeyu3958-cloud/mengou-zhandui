@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.pyo
+*.bak
+*.bak_*
+*.log
+*.pcap
+*.zip
+pull/
+.DS_Store
+Thumbs.db

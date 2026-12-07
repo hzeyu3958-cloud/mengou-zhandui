@@ -1,0 +1,40 @@
+# servo_map.yaml — 舵机通道映射与安全限位（docs/04：表情=原语组合，通道查此表）
+#
+# backend:
+#   pwm       — 直接驱动 X5 40pin 硬件 PWM（Hobot.GPIO），当前 SG90 演示用
+#   zl_serial — 众灵 ZL-IS1 24 路板二次开发串口（协议帧待从官方资料提取，占位）
+#
+# 换后端只改这一行，上层表情代码不动。
+
+backend: pwm
+dry_run: false          # true = 只打印脉宽不驱电（无舵机调试/CI 用）
+
+pwm:
+  frequency_hz: 50      # 舵机标准 50Hz（20ms 周期）
+  channels:
+    # pin = 40pin 物理引脚号（GPIO.BOARD 模式）
+    # PWM3 组默认启用：33 / 32。其余组（29/31/37/24/28/27）需 srpi-config
+    # 选 3 Interface Options → I3 Peripheral bus config → 对应 PWM 组 okay → 重启
+    - {id: demo_a, pin: 33, neutral_us: 1500, min_us: 600, max_us: 2400, note: "SG90 #1"}
+    - {id: demo_b, pin: 32, neutral_us: 1500, min_us: 600, max_us: 2400, note: "SG90 #2"}
+  angle_range_deg: 180  # SG90 行程
+
+zl_serial:
+  port: /dev/ttyUSB0    # X5 USB3#1 → dongle → 众灵板 4pin（TX/RX 交叉，5V 输出脚不接）
+  baudrate: 115200      # 旁证 3.3V TTL 115200 8N1，未确认——以官方资料为准
+  channels:             # 正式版通道规划（docs/01），协议到手即用
+    - {id: neck_pitch,  channel_no: 1, neutral_us: 1500, min_us: 600, max_us: 2400, note: "脖子 S55 俯仰 (CH1)"}
+    - {id: neck_yaw,    channel_no: 2, neutral_us: 1500, min_us: 600, max_us: 2400, note: "脖子 S55 偏转 (CH2)"}
+    - {id: brow_l_in,   channel_no: 3, neutral_us: 1500, min_us: 600, max_us: 2400, note: "左眉内端 (CH3)"}
+    - {id: brow_l_out,  channel_no: 4, neutral_us: 1500, min_us: 600, max_us: 2400, note: "左眉外端 (CH4)"}
+    - {id: brow_r_in,   channel_no: 5, neutral_us: 1500, min_us: 600, max_us: 2400, note: "右眉内端 (CH5)"}
+    - {id: brow_r_out,  channel_no: 6, neutral_us: 1500, min_us: 600, max_us: 2400, note: "右眉外端 (CH6)"}
+    - {id: ear_l,       channel_no: 7, neutral_us: 1500, min_us: 600, max_us: 2400, note: "左耳 (CH7)"}
+    - {id: ear_r,       channel_no: 8, neutral_us: 1500, min_us: 600, max_us: 2400, note: "右耳 (CH8)"}
+    - {id: cheek_l,     channel_no: 9, neutral_us: 1500, min_us: 600, max_us: 2400, note: "左脸颊 (CH9)"}
+    - {id: cheek_r,     channel_no: 10, neutral_us: 1500, min_us: 600, max_us: 2400, note: "右脸颊 (CH10)"}
+    - {id: jaw,         channel_no: 11, neutral_us: 1500, min_us: 600, max_us: 2400, note: "下颌 OCS-351BL (CH11)"}
+
+limits:
+  interpolation_hz: 50    # 插值器节拍（docs/04：小步逼近，限速防撞/防电流尖峰）
+  rate_limit_us_s: 2000   # 脉宽变化率 ≈240°/s（SG90 180°↔2000µs）；正式舵机按 docs/07 实测调

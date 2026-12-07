@@ -1,0 +1,16 @@
+# 串口舵机驱动（面部舵机控制板 / 24 路舵机板）
+pyserial>=3.5
+
+# ---------------------------------------------------------------------------
+# 以下依赖不通过 pip 安装，需在板端按各自环境准备：
+#
+#   rclpy / std_msgs      —— TROS humble 自带
+#                             source /opt/tros/humble/setup.bash
+#
+#   aimdk_msgs            —— 启元 Q1 SDK v1.1.8.0 自带
+#                             source <SDK>/install/local_setup.bash
+#
+#   common.mc_action_switcher
+#                         —— Q1 SDK examples/python 目录内的动作切换封装，
+#                             运行时把该目录加入 sys.path（见 q1/q1_walk_server.py）
+# ---------------------------------------------------------------------------
