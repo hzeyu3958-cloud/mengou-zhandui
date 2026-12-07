@@ -124,7 +124,33 @@ bash stop_all.sh
 **已知局限**：`nearest_m` 是单目身高估算，误差可达 1.4 倍；蹲着的人会算远、贴到镜头出框的人会算近。
 它只适合当「减速/停一下」的软闸，不能当急停。现场演示仍需人控急停。
 
-## 九、已知限制
+## 九、节点负载分级（空闲可关）
+
+**重负载（模型推理，发热主因）：**
+
+| 节点 | 职责 | 空闲可否关 |
+|---|---|---|
+| `hand_lmk_detection` | 手部 21 点模型 | 不可关，OK / 手掌的触发源 |
+| `mono2d_body_detection` | 人体检测模型 | 纯手势测试可关；追视 / 跟随离不开它 |
+| `stereo_upright` / `stereo_range` | 双目处理 | 可关，本场地双目相关性 0.11，不可用 |
+
+**轻负载（纯规则 / 状态机 / 广播，不吃模型）：**
+
+| 节点 | 职责 | 说明 |
+|---|---|---|
+| `gesture_det` | 手势几何规则判定 | 轻，常驻即可 |
+| `follow_cmd` | 跟随状态机 | 轻，常驻即可；IDLE 不出 forward |
+| `action_bridge` | 脉冲调度，唯一调 walk 的地方 | 轻，没收到 forward 不调动作脚本 |
+| `status_pub` / `vision_out` | 状态采集 / 三个出口聚合 | 轻 |
+| `img_relay` / `thermal` | 图像转发 / 温度采集 | 轻 |
+| `face_center` | 追视闭环 + 2Hz 叠加图 | 中等，不跑模型，只吃检测结果 |
+| `servo_web` | 串口舵机服务 | 常驻，占 `/dev/ttyS1` |
+
+结论：空闲时省算力应关重负载模型（尤其双目），不要为省算力去后启动
+`follow_cmd` / `action_bridge` 这两个轻节点——冷启动延迟和事件丢包的代价
+大于它们省下的那点负载。
+
+## 十、已知限制
 
 - 满负载常态 **93–95°C**。`bus_up.sh` 已默认传 `limit_motion_c:=96`，不再用 93 卡死真前进；要改回保守值：`LIMIT_C=93 bash bus_up.sh`。
 - `custom/walk/walk.py` 2026-12-07 修了一个潜伏 bug：`Controller.__init__` 里 `self.clients = {...}` 撞上 rclpy `Node` 的只读属性 `clients`，链路一通就报 `can't set attribute 'clients'`。已改为 `svc_clients`，`./start.sh --check` 现返回 `CHECK PASSED`（原文件备份 `walk.py.bak_1207`）。
