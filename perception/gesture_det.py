@@ -12,7 +12,8 @@ OK 手势就是「拇指尖贴食指尖 + 其余三指伸直」，几何判定�
   scale = 最大边(bbox) 或 腕(0)到中指根(9)距离 ×2
   OK   : d(4,8)/scale < 0.42 且 中/无名/小指 至少两指伸直
   PALM : 食/中/无名/小指 至少三指伸直 且 d(4,8)/scale >= 0.45
-  STOP : PALM 且 手心或手腕高于肩线（肩线由脸框推算，手举过肩即可，不必过顶）
+  STOP : PALM 且 掌心 y < 肩线（肩线由脸框推算，手举过肩即可，不必过顶）
+  注意：现场实测张开的手掌 gap 只有 0.27~0.45，阈值尚未用真人标定，测试时看日志。
 """
 import json
 import time
@@ -54,7 +55,7 @@ class GestureDet(Node):
                          history=HistoryPolicy.KEEP_LAST)
         self.pub = self.create_publisher(String, '/perception/gesture_event', qos)
         # 过肩阈值（兜底）：同一条消息里没有脸框时，才用画面高度比例硬判。
-        # 正常情况用脸框推肩线：肩线 ≈ 脸框顶 + k*脸高。
+        # 正常情况用脸框推肩线：肩线 ≈ 脸框底 + 0.45 个脸高。
         self.declare_parameter('over_shoulder_y', 0.58)
         self.over_shoulder_y = float(self.get_parameter('over_shoulder_y').value)
         self.declare_parameter('shoulder_from_face', 1.45)   # 肩线 = face_y + k*face_h
@@ -171,9 +172,10 @@ class GestureDet(Node):
         if now_dbg - getattr(self, '_dbg_at', 0) > 2.0:
             self._dbg_at = now_dbg
             self.get_logger().warn(
-                '手 bbox=%dx%d cy=%.0f 肩线=%.0f(%s) gap=%s span=%s ext=%s -> %s' % (
-                    bbox[2], bbox[3], bbox[1] + bbox[3] / 2.0, shoulder_y,
-                    'face' if face_box else 'ratio',
+                '手 bbox=%dx%d 掌心y=%.0f 腕y=%.0f 肩线=%.0f(%s) gap=%s span=%s ext=%s -> %s' % (
+                    bbox[2], bbox[3],
+                    sum(pts[i][1] for i in (0, 5, 9, 13, 17)) / 5.0, pts[0][1],
+                    shoulder_y, 'face' if face_box else 'ratio',
                     info['ok_gap'], info['span'], info['ext'], name or '-'))
         key = name or ''
         if key == self.last_raw:
@@ -193,12 +195,11 @@ class GestureDet(Node):
         cx = bbox[0] + bbox[2] / 2.0
         cy = bbox[1] + bbox[3] / 2.0
         action = 'start' if name == 'ok' else 'stop'
-        # 过肩判定：手心中心或手腕（0 号点）任一高于肩线即可。
-        # 只看 bbox 中心会漏判 —— 手举到耳侧时 bbox 把小臂一起框进来，
-        # 中心被小臂拖到肩线以下（实测 cy=346 而肩线 324），
-        # 用户明明举过肩了却判成没过肩，停止手势因此不生效。
-        wrist_y = pts[0][1] if pts else cy
-        over_shoulder = bool(cy < shoulder_y or wrist_y < shoulder_y)
+        # 过肩判定：看掌心（腕 + 四个掌指关节的平均高度）是否高于肩线。
+        # bbox 可能把小臂一起框进来，中心会被小臂拖到肩线以下，
+        # 用关键点算掌心位置比 bbox 中心更准。
+        palm_y = sum(pts[i][1] for i in (0, 5, 9, 13, 17)) / 5.0
+        over_shoulder = bool(palm_y < shoulder_y)
         ev = {
             'stamp': round(now, 3),
             'name': name,
@@ -211,8 +212,10 @@ class GestureDet(Node):
             'over_shoulder': bool(over_shoulder),
         }
         self.pub.publish(String(data=json.dumps(ev, ensure_ascii=False)))
-        self.get_logger().warn('手势 %s conf=%.2f cy=%.0f 肩线=%.0f 过肩=%s' % (
-            name, conf, cy, shoulder_y, over_shoulder))
+        self.get_logger().warn(
+            '手势 %s conf=%.2f 掌心y=%.0f 肩线=%.0f(%s) gap=%s ext=%s 过肩=%s' % (
+                name, conf, palm_y, shoulder_y, 'face' if face_box else 'ratio',
+                info['ok_gap'], info['ext'], over_shoulder))
         if self.voice and name == 'ok':
             self.voice.say_key('gesture_ok', dedup=4.0)
 

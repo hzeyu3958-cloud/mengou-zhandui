@@ -10,7 +10,7 @@
   IDLE --OK手势--> FOLLOW --手掌过肩--> IDLE
                     |-- 距离 <1.0m --> STOP_NEAR（只停前进，追视继续）
                     |-- 丢人 >2.5s --> 停前进（原地不动，头自己扫）
-                    |-- 锁定目标换人 --> 按丢人处理，停止前进
+                    |-- 锁定目标换人 --> 停止并退出 FOLLOW
                     |-- 距离 >3.2m --> 停前进（太远不追）
 
 输出示例：
@@ -85,8 +85,14 @@ class FollowCmd(Node):
         if name != 'ok':
             return
         if self.mode == 'IDLE':
+            # 进入跟随时认下当前锁的人；若刚丢过人（1 秒内没见过目标），
+            # 就等下一帧出现的人作为跟随目标，避免拿旧身份去比对。
+            if self.target is None or time.time() - self.target_at > 1.0:
+                self.lock_tid = None
+            self.n_tid_change = 0
+            self._lost_said = False
             self.mode = 'FOLLOW'
-            self.get_logger().warn('OK 手势 -> 进入 FOLLOW')
+            self.get_logger().warn('OK 手势 -> 进入 FOLLOW  跟踪号=%s' % self.lock_tid)
             if self.voice:
                 self.voice.say_key('follow_start', dedup=1.0)
                 self.last_voice_keep = time.time()
@@ -101,22 +107,34 @@ class FollowCmd(Node):
             return
         self.n_lost = 0
         tid = d.get('track_id')
-        # 跟随时「锁的人换了」= 跟丢。
+        # 跟随时「锁的人换了」= 跟丢，必须停下并退出跟随。
         # 追视是锁定优先：人走开后它会转去锁背景里的别人，
         # 方向永远是 LOCK，靠 direction 判丢人永远判不出来。
         # 所以拿 track_id 认人：FOLLOW 期间 tid 变了就是原目标没了。
-        if (self.mode == 'FOLLOW' and self.lock_tid is not None
-                and tid is not None and tid >= 0 and tid != self.lock_tid):
-            self.n_tid_change += 1
-            if self.n_tid_change >= 3:      # 连续 3 帧确认，避开单帧 track_id 抖动
-                self.get_logger().warn(
-                    '锁定目标换人 %s -> %s，按丢人处理' % (self.lock_tid, tid))
+        if self.mode == 'FOLLOW':
+            if (self.lock_tid is not None and tid is not None
+                    and tid >= 0 and tid != self.lock_tid):
+                self.n_tid_change += 1
+                if self.n_tid_change >= 3:      # 连续 3 帧确认，避开单帧 track_id 抖动
+                    self.get_logger().warn(
+                        '锁定目标换人 %s -> %s，停止并退出 FOLLOW' % (self.lock_tid, tid))
+                else:
+                    return
+                # 关键：不能把新人认成新目标接着走。
+                # 画面里没有身份信息，分不清「原目标回来了」还是「换了个人」，
+                # 所以只要换了人就停，想继续跟随必须重新比 OK 手势。
+                self.mode = 'IDLE'
                 self.lock_tid = tid
                 self.n_tid_change = 0
-                self.target_at = 0.0          # 立刻按丢人处理，停止前进
+                self.target = None
+                self.target_at = 0.0
+                self._lost_said = True
+                if self.voice:
+                    self.voice.say_key('follow_lost', dedup=2.0)
                 return
-        else:
-            self.n_tid_change = 0
+            if self.n_tid_change:
+                self.n_tid_change = 0
+                return              # 单帧 tid 抖动，这帧不更新目标
         self.lock_tid = tid
         self._lost_said = False      # 重新看到人，允许下次丢人再播报
         self.target = d
